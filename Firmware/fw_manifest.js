@@ -17,5 +17,10 @@ const FW_VERSIONS = {
         name: "FW Version 1.32",
         file: "FW_1.32.js",
         espversion: "2v25.376"
+    },
+    "1.33": {
+        name: "FW Version 1.33",
+        file: "FW_1.33.js",
+        espversion: "2v29.400"
     }
 };
