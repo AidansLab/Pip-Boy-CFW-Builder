@@ -181,7 +181,7 @@ function k() {
 		let a = f;
 		for (let b = 1; b < 60; b += 2) c[b] = 60 + Math.sin(a) * 45 * Math.sin((a += .6) * .13)
 	}
-	a.drawPolyAA(c), f += .3, Pip.blitImage(a, 285, 85, {
+	a.drawPolyAA(c), f += .3, bC.drawImage(a, 245, 20).flip(), Pip.blitImage(a, 285, 85, {
 		noScanEffect: !0
 	})
 }
@@ -208,6 +208,7 @@ try {
 var menuConfig = {
 	'': {
 		x2: 240,
+		noFlip: !0,
 		predraw: function () {
 			bC.drawImage(a, 245, 20), rd.drawFreq(bC)
 		}
