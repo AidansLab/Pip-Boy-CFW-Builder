@@ -399,12 +399,30 @@ async function installPipBoy() {
 
     log(`Detected Firmware Version: ${version}`, "success");
 
+    // Overseer Edition uses the same board name as a standard MK V, so read the edition from flash storage
+    serialDataBuffer = '';
+    await writeCommand(FW_VARIANT_QUERY);
+    let variant = null;
+    for (attempts = 0; attempts < 30 && !variant; attempts++) {
+        await delay(200);
+        const match = serialDataBuffer.match(/VARIANT:([A-Z0-9_]+)/);
+        if (match) variant = match[1];
+    }
+    if (!variant) throw new Error("Could not detect Pip-Boy edition. Please reconnect and try again.");
+    const variantInfo = FW_VARIANTS[variant];
+    if (!variantInfo) throw new Error(`Unsupported Pip-Boy edition: ${variant}`);
+    log(`Detected Edition: ${variantInfo.name}`, "success");
+    const versions = variantInfo.versions;
+
     // 3. Matched Firmware?
-    if (!FW_VERSIONS[version]) {
-        throw new Error(`Unsupported firmware version: ${version}. Supported: ${Object.keys(FW_VERSIONS).join(', ')}`);
+    if (!versions[version]) {
+        const supported = Object.keys(versions);
+        throw new Error(supported.length
+            ? `Unsupported firmware version: ${version}. Supported: ${supported.join(', ')}`
+            : `No ${variantInfo.name} firmware is available yet.`);
     }
 
-    const fwInfo = FW_VERSIONS[version];
+    const fwInfo = versions[version];
     log(`Target Firmware: ${fwInfo.file}`);
 
     // 4. Fetch Firmware & Patch

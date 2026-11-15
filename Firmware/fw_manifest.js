@@ -29,3 +29,25 @@ const FW_VERSIONS = {
         espversion: "2v29.402"
     }
 };
+
+// Overseer Edition firmware. Same structure and patch markers as the standard MK V firmware,
+// but the device needs its own builds. Files live in Firmware/Overseer/.
+const FW_VERSIONS_OVERSEER = {
+    "2.03": {
+        name: "FW Version 2.03 (Overseer)",
+        file: "Overseer/FW_2.03.js",
+        espversion: "2v29.402"
+    }
+};
+
+// The Overseer Edition reports the same USB name as a standard MK V, so the edition is read from
+// the VARIANT file in flash storage: "blueprint" on a standard MK V, "overseer" on the Overseer Edition.
+// No VARIANT file (older units) means a standard MK V.
+const FW_VARIANTS = {
+    STANDARD: { name: "Pip-Boy MK V", versions: FW_VERSIONS },
+    BLUEPRINT: { name: "Pip-Boy MK V", versions: FW_VERSIONS },
+    OVERSEER: { name: "Overseer Edition", versions: FW_VERSIONS_OVERSEER }
+};
+
+// Espruino command that prints the edition as VARIANT:<NAME>, used by the builder and the camera installer.
+const FW_VARIANT_QUERY = '\x10print("VARIANT:"+((require("Storage").read("VARIANT")||"STANDARD").trim().toUpperCase()));\n';

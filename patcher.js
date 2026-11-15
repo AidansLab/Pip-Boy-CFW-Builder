@@ -159,6 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let activePort = null;
     let serialDataBuffer = ''; // Buffer for incoming serial data
     let pipboyVersion = null; // Store the Pip-Boy's current firmware version
+    let pipboyVariant = null; // Edition from the VARIANT file (STANDARD, OVERSEER, ...), null if it couldn't be read
     let isConnected = false; // Track if we have an active connection
     const totalPatches = (typeof PATCH_MANIFEST !== 'undefined' && PATCH_MANIFEST) ? Object.keys(PATCH_MANIFEST).length : 0;
 
@@ -171,6 +172,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 activePort = null;
                 isConnected = false;
                 pipboyVersion = null;
+                pipboyVariant = null;
                 connectButton.textContent = 'CONNECT TO PIP-BOY';
                 connectionStatus.textContent = 'DISCONNECTED';
                 connectionStatus.style.color = '#ff8800';
@@ -246,7 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                         // Get version from Espruino's environment data
                         // The env.js processor will have already queried and parsed process.env
-                        setTimeout(() => {
+                        setTimeout(async () => {
                             const boardData = Espruino.Core.Env.getBoardData();
                             if (boardData && boardData.VERSION) {
                                 pipboyVersion = boardData.VERSION;
@@ -260,7 +262,6 @@ document.addEventListener('DOMContentLoaded', () => {
                                 connectionStatus.style.color = '#00ff41';
                                 connectButton.textContent = 'DISCONNECT';
                                 connectButton.disabled = false;
-                                populateFirmwareDropdown();
                             } else {
                                 // Fallback if board data not available yet
                                 pipboyVersion = 'unknown';
@@ -273,8 +274,19 @@ document.addEventListener('DOMContentLoaded', () => {
                                 connectionStatus.style.color = '#ffaa00';
                                 connectButton.textContent = 'DISCONNECT';
                                 connectButton.disabled = false;
-                                populateFirmwareDropdown();
                             }
+
+                            // Overseer Edition uses the same USB name as a standard MK V, so check flash storage
+                            pipboyVariant = await detectVariant();
+                            if (pipboyVariant === null) {
+                                connectionStatus.textContent += ' - EDITION: unknown';
+                                connectionStatus.style.color = '#ffaa00';
+                            } else if (pipboyVariant !== 'STANDARD' && pipboyVariant !== 'BLUEPRINT') {
+                                const variantInfo = FW_VARIANTS[pipboyVariant];
+                                connectionStatus.textContent += ` - ${(variantInfo ? variantInfo.name : pipboyVariant).toUpperCase()}`;
+                            }
+                            console.log(`Pip-Boy edition: ${pipboyVariant}`);
+                            populateFirmwareDropdown();
                         }, 500); // Give env.js time to process the connection
 
                     } else {
@@ -293,6 +305,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     activePort = null;
                     isConnected = false;
                     pipboyVersion = null;
+                    pipboyVariant = null;
                     connectButton.textContent = 'CONNECT TO PIP-BOY';
                     connectionStatus.textContent = 'DISCONNECTED';
                     connectionStatus.style.color = '#ff8800';
@@ -324,7 +337,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return patch1 - patch2;
     }
 
-    // Populate firmware dropdown based on Pip-Boy version
+    // Read the edition from the VARIANT file in flash storage. Returns e.g. 'STANDARD' or 'OVERSEER', or null on timeout.
+    async function detectVariant(timeoutMs = 3000) {
+        serialDataBuffer = '';
+        await new Promise(resolve => Espruino.Core.Serial.write(FW_VARIANT_QUERY, false, resolve));
+        const startTime = Date.now();
+        while (Date.now() - startTime < timeoutMs) {
+            const match = serialDataBuffer.match(/VARIANT:([A-Z0-9_]+)/);
+            if (match) return match[1];
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return null;
+    }
+
+    // Populate firmware dropdown based on Pip-Boy version and edition
     function populateFirmwareDropdown() {
         fwSelect.innerHTML = '';
         fwSelect.disabled = false;
@@ -339,10 +365,24 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        // Never fall back to standard firmware if the edition is unknown or unsupported
+        const variantInfo = pipboyVariant && FW_VARIANTS[pipboyVariant];
+        if (!variantInfo) {
+            const errorOption = document.createElement('option');
+            errorOption.value = '';
+            errorOption.textContent = pipboyVariant
+                ? `Unsupported Pip-Boy edition: ${pipboyVariant}`
+                : 'Could not detect Pip-Boy edition - reconnect';
+            fwSelect.appendChild(errorOption);
+            fwSelect.disabled = true;
+            return;
+        }
+        const versions = variantInfo.versions;
+
         let hasCompatibleFirmware = false;
 
-        for (const versionKey in FW_VERSIONS) {
-            const versionInfo = FW_VERSIONS[versionKey];
+        for (const versionKey in versions) {
+            const versionInfo = versions[versionKey];
             const requiredVersion = versionInfo.espversion;
 
             // Check if Pip-Boy version meets requirement
@@ -363,7 +403,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!hasCompatibleFirmware) {
             const errorOption = document.createElement('option');
             errorOption.value = '';
-            errorOption.textContent = `No compatible firmware (Pip-Boy: ${pipboyVersion})`;
+            errorOption.textContent = Object.keys(versions).length
+                ? `No compatible firmware (Pip-Boy: ${pipboyVersion})`
+                : `No ${variantInfo.name} firmware available yet`;
             fwSelect.appendChild(errorOption);
             fwSelect.disabled = true;
         }
@@ -729,7 +771,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (hasSpecialPatch && hasPerksPatch) {
                 const comboPatchKey = 'SpecialPerksCombo';
                 const comboRegionName = 'StatMenuItems';
-                const comboReplacementCode = `
+                // Overseer Edition builds the STAT menu in a function and names DIAGNOSTICS "COLD FUSION" at runtime
+                const comboReplacementCode = pipboyVariant === 'OVERSEER' ? `
+            CONN: submenuConnect };
+            return ((a[isOverseer() ? 'COLD' : 'DIAG'] = submenuDiagnostics), a);` : `
             CONN: submenuConnect,
             DIAG: submenuDiagnostics`;
                 patchedContent = applyReplacement(patchedContent, comboPatchKey, comboRegionName, comboReplacementCode);

@@ -545,6 +545,11 @@ let submenuCamera = () =>
 		, "PIP-CAM"
         `,
 
+        // Overseer Edition builds its titles with push() so BOMB DISPOSAL can be added; Pip-Cam goes after it
+        OverseerTitle: `
+		b.push("PIP-CAM");
+        `,
+
         Menu: `
 		, submenuCamera
         `,
@@ -565,6 +570,8 @@ let submenuCamera = () =>
 
     // 'replace' objects replace entire blocks
     replace: {
-        ScrollFix: `a = E.clip(a - b, 0, 3), a != c && Pip.knob1Click(b), d()`
+        ScrollFix: `a = E.clip(a - b, 0, 3), a != c && Pip.knob1Click(b), d()`,
+        // Overseer Edition: start the ATTACHMENTS list higher so a 5th item (Pip-Cam) fits on screen
+        OverseerAttachStart: `b.length > 4 ? 21 : 40`
     }
 };
