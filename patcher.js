@@ -337,7 +337,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return patch1 - patch2;
     }
 
-    // Read the edition from the VARIANT file in flash storage. Returns e.g. 'STANDARD' or 'OVERSEER', or null on timeout.
+    // Read the edition from the VARIANT file (flash, then SD card). Returns e.g. 'STANDARD' or 'OVERSEER', or null on timeout.
     async function detectVariant(timeoutMs = 3000) {
         serialDataBuffer = '';
         await new Promise(resolve => Espruino.Core.Serial.write(FW_VARIANT_QUERY, false, resolve));

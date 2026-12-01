@@ -41,7 +41,8 @@ const FW_VERSIONS_OVERSEER = {
 };
 
 // The Overseer Edition reports the same USB name as a standard MK V, so the edition is read from
-// the VARIANT file in flash storage: "blueprint" on a standard MK V, "overseer" on the Overseer Edition.
+// the VARIANT file: "blueprint" on a standard MK V, "overseer" on the Overseer Edition (lowercase, matched
+// case-insensitively). It is checked in flash storage first, then on the SD card.
 // No VARIANT file (older units) means a standard MK V.
 const FW_VARIANTS = {
     STANDARD: { name: "Pip-Boy MK V", versions: FW_VERSIONS },
@@ -50,4 +51,4 @@ const FW_VARIANTS = {
 };
 
 // Espruino command that prints the edition as VARIANT:<NAME>, used by the builder and the camera installer.
-const FW_VARIANT_QUERY = '\x10print("VARIANT:"+((require("Storage").read("VARIANT")||"STANDARD").trim().toUpperCase()));\n';
+const FW_VARIANT_QUERY = '\x10(function(){var v=require("Storage").read("VARIANT");if(!v)try{v=require("fs").readFile("VARIANT");}catch(e){}print("VARIANT:"+(""+(v||"STANDARD")).trim().toUpperCase());})();\n';
