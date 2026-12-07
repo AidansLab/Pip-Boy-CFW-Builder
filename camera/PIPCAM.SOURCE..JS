@@ -314,7 +314,7 @@
 
     function drawFooter() {
         h.setFontMonofonto18().setFontAlign(0, -1).setColor(2);
-        h.drawString("Press Any Button to Exit", h.getWidth() / 2, 290);
+        h.drawString("Press STATS or ITEMS to Exit", h.getWidth() / 2, 290);
         h.setFontAlign(1, -1);
         h.clearRect(h.getWidth() - 20, 290, h.getWidth() - 70, 310)
 
@@ -396,6 +396,28 @@
         repeat: true, edge: "both", debounce: 100
     });
 
+    // DATA button takes a picture (same as the 'takeFromCam' event)
+    let dataWatch = setWatch(() => {
+        handleTopButton();
+    }, BTN_DATA, {
+        edge: 'rising', repeat: true, debounce: 20
+    });
+
+    // The firmware's own DATA watch emits 'mode' 2 on release, which would
+    // exit the app. While PIP-CAM is open, swallow mode 2 and pass the rest
+    // (STATS/ITEMS) through to the original firmware listeners.
+    let origModeListeners = Pip['#onmode'];
+    if (origModeListeners && !Array.isArray(origModeListeners)) origModeListeners = [origModeListeners];
+    origModeListeners = origModeListeners ? origModeListeners.slice() : [];
+
+    function onMode(mode, force) {
+        if (mode == 2) return;
+        origModeListeners.forEach((fn) => fn(mode, force));
+    }
+
+    Pip.removeAllListeners('mode');
+    Pip.on('mode', onMode);
+
     Pip.on('updateImg', updateImageFromCam);
     Pip.on('takeFromCam', handleTopButton);
     Pip.on('drawFooter', drawFooter);
@@ -416,6 +438,10 @@
             Pip.removeAllListeners('takeFromCam');
             Pip.removeAllListeners('drawFooter');
             clearWatch(camWatch);
+            clearWatch(dataWatch);
+
+            Pip.removeListener('mode', onMode);
+            origModeListeners.forEach((fn) => Pip.on('mode', fn));
 
             process.memory(true);
         },
