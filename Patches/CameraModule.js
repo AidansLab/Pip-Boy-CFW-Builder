@@ -32,9 +32,10 @@ let submenuCamera = () =>
 
     function buildImageArray()
     {
-        imageArray = fs.readdir("IMGS");
-        imageArray.shift();
-        imageArray.shift();
+        // readdir returns files in SD directory order, not creation order (a new
+        // file can reuse a deleted file's slot), so sort by name. Timestamp names
+        // sort oldest to newest.
+        imageArray = fs.readdir("IMGS").filter(f => f[0] != ".").sort();
         //console.log(imageArray);
         fileCount = imageArray.length-1;
         fileIndex = fileCount;
@@ -47,6 +48,13 @@ let submenuCamera = () =>
     let picStart = null;
 
     let busy = 0; //State is either 0 not busy, 1 busy, 2 managing pics.
+
+    // The Pip-Cam names a photo "unknown.img" when it can't get the date from the
+    // Pip-Boy, so every such photo would overwrite the last. We rename each one to
+    // unknown-0001.img, unknown-0002.img, ... as it arrives.
+    let lastUnknownName = null; // Name the last unknown.img was renamed to
+    let reconvertPending = false; // A reconvert re-sends the last photo under the same name
+    let lastCamName = null; // Name of the last photo received from the Pip-Cam
 
     // Port of the 3000a's generatePalette for better temporal dithering
     // Converts RGB to HSV, then generates 4 palette variants with different
@@ -213,9 +221,53 @@ let submenuCamera = () =>
         drawPicture();
     }
 
+    function nextUnknownName()
+    {
+        let n = 0;
+        fs.readdir("IMGS").forEach(function(f) {
+            if (f.startsWith("unknown-"))
+            {
+                const num = parseInt(f.substr(8), 10);
+                if (num > n) n = num;
+            }
+        });
+        return "unknown-" + ("000" + (n + 1)).slice(-4) + ".img";
+    }
+
+    // Returns the new name if unknown.img was renamed, otherwise null
+    function claimUnknownImage()
+    {
+        if (!fs.statSync("IMGS/unknown.img")) return null;
+
+        if (reconvertPending && lastUnknownName)
+        {
+            // Reconvert of the last unknown photo: replace the renamed copy
+            fs.unlink("IMGS/" + lastUnknownName);
+        } else {
+            lastUnknownName = nextUnknownName();
+        }
+        fs.rename("IMGS/unknown.img", "IMGS/" + lastUnknownName);
+        return lastUnknownName;
+    }
+
     function updateImageFromCam()
     {
+        const before = imageArray ? imageArray.slice() : [];
+        let claimed = null;
+        try { claimed = claimUnknownImage(); } catch(e) {}
+        reconvertPending = false;
+
         buildImageArray();
+
+        // Show the photo that just arrived: the renamed unknown photo, or the file
+        // that wasn't there before. A reconvert overwrites an existing file, so
+        // neither applies and we show the last photo received instead.
+        const added = imageArray.filter(f => before.indexOf(f) < 0);
+        if (claimed) lastCamName = claimed;
+        else if (added.length) lastCamName = added[0];
+
+        const idx = lastCamName ? imageArray.indexOf(lastCamName) : -1;
+        if (idx >= 0) fileIndex = idx;
         updateImage();
     }
 
@@ -254,6 +306,7 @@ let submenuCamera = () =>
         {
             if(imageArray.length==0 || !camConnected) return;
             busy = 1;
+            reconvertPending = true;
             console.log("Reconvert," + settings.camera.brightness + "," + settings.camera.contrast + "\\n");
             bC.clear().flip();
         } else {
@@ -289,6 +342,7 @@ let submenuCamera = () =>
         }
         
         busy = 1;
+        reconvertPending = false;
         saveSettings();
         console.log("TakePic," + settings.camera.brightness + "," + settings.camera.contrast + "," + settings.camera.corruption + "\\n");
         bC.clear().flip();
