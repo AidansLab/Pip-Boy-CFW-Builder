@@ -37,6 +37,11 @@ const FW_VERSIONS_OVERSEER = {
         name: "FW Version 2.03 (Overseer)",
         file: "Overseer/FW_2.03.js",
         espversion: "2v29.402"
+    },
+	"2.04": {
+        name: "FW Version 2.04 (Overseer)",
+        file: "Overseer/FW_2.04.js",
+        espversion: "2v29.402"
     }
 };
 

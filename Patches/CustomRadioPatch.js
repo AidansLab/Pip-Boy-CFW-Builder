@@ -3,6 +3,8 @@ window.Patches.CustomRadioPatch = {
 	// 'insert' objects are injected at insertion markers
 	insert: {
 		customFlag: `&& !Pip.radioCustom`,
+		// Overseer 2.04+ writes the menu click check as "b == a.selected || Pip.radioKPSS || Pip.knob1Click(e)"
+		customFlagOr: `|| Pip.radioCustom`,
 		RandomToggle: `
             "Station Track Order": {
                 value: settings.radio.random,

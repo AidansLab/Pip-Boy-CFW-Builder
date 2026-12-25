@@ -1746,6 +1746,25 @@ document.addEventListener('DOMContentLoaded', () => {
             return content;
         }
 
+        // Newer firmware (Overseer 2.04+) merges top-level lets into comma lists ("let a = ..., b = ..."). A region marked
+        // <name>_Decl is one declarator in such a list, so the patch's statements are wrapped in a function that returns
+        // the declared value: "b = (() => { ...patch code... return b; })()". Checked first because the plain marker is a
+        // prefix of the _Decl one.
+        if (!regionName.endsWith('_Decl')) {
+            const declMarkerIndex = content.indexOf(`${patchKey}Begin_${regionName}_Decl`);
+            if (declMarkerIndex !== -1) {
+                const afterMarker = content.substring(declMarkerIndex).replace(/^\w+(\*\/)?/, '');
+                const declMatch = afterMarker.match(/^\s*([A-Za-z_$][\w$]*)\s*=/);
+                const declName = declMatch && declMatch[1];
+                if (!declName || !new RegExp(`(?:^|\\n)\\s*(?:let|const|var|function)\\s+${escapeRegExp(declName)}\\b`).test(replacementCode)) {
+                    console.warn(`    - Region "${regionName}_Decl" in patch "${patchKey}": replacement does not declare "${declName}". Skipping.`);
+                    return content;
+                }
+                const wrappedCode = `${declName} = (() => {\n${replacementCode.trim()}\nreturn ${declName};\n})()`;
+                return applyReplacement(content, patchKey, `${regionName}_Decl`, wrappedCode);
+            }
+        }
+
         // --- Find the first valid start marker ---
         const startIndexSlashes = content.indexOf(startMarkerSlashes);
         const startIndexStars = content.indexOf(startMarkerStars);
