@@ -57,3 +57,10 @@ const FW_VARIANTS = {
 
 // Espruino command that prints the edition as VARIANT:<NAME>, used by the builder and the camera installer.
 const FW_VARIANT_QUERY = '\x10(function(){var v=require("Storage").read("VARIANT");if(!v)try{v=require("fs").readFile("VARIANT");}catch(e){}print("VARIANT:"+(""+(v||"STANDARD")).trim().toUpperCase());})();\n';
+
+// Largest firmware the builder will produce, whatever the device reports.
+const FW_MAX_SIZE = 131072; // 128 KB
+// Espruino command that prints FLASHFREE:<bytes>, the flash storage a new firmware can use: free space, deleted-file
+// space (reclaimed when Storage compacts) and the current .bootcde and VERSION files, which an install replaces.
+// Overseer Edition keeps more on flash than a standard MK V, so this is measured rather than assumed.
+const FW_FLASH_FREE_QUERY = '\x10(function(){var s=require("Storage"),t=s.getStats(),b=s.read(".bootcde"),v=s.read("VERSION");print("FLASHFREE:"+(t.freeBytes+t.trashBytes+(b?b.length:0)+(v?v.length:0)));})();\n';

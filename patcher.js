@@ -160,6 +160,9 @@ document.addEventListener('DOMContentLoaded', () => {
     let serialDataBuffer = ''; // Buffer for incoming serial data
     let pipboyVersion = null; // Store the Pip-Boy's current firmware version
     let pipboyVariant = null; // Edition from the VARIANT file (STANDARD, OVERSEER, ...), null if it couldn't be read
+    const FLASH_RESERVE = 2048; // Headroom for the VERSION file and Storage file headers
+    let flashFreeBytes = null; // Flash a new firmware can use, measured on the device; null if not measured
+    let flashLimit = FW_MAX_SIZE; // Largest firmware that will fit: FW_MAX_SIZE, or less if the device has less room
     let isConnected = false; // Track if we have an active connection
     const totalPatches = (typeof PATCH_MANIFEST !== 'undefined' && PATCH_MANIFEST) ? Object.keys(PATCH_MANIFEST).length : 0;
 
@@ -173,6 +176,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 isConnected = false;
                 pipboyVersion = null;
                 pipboyVariant = null;
+                flashFreeBytes = null;
+                flashLimit = FW_MAX_SIZE;
                 connectButton.textContent = 'CONNECT TO PIP-BOY';
                 connectionStatus.textContent = 'DISCONNECTED';
                 connectionStatus.style.color = '#ff8800';
@@ -286,6 +291,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                 connectionStatus.textContent += ` - ${(variantInfo ? variantInfo.name : pipboyVariant).toUpperCase()}`;
                             }
                             console.log(`Pip-Boy edition: ${pipboyVariant}`);
+
+                            // Overseer Edition keeps more on flash, so the size limit comes from the device itself
+                            flashFreeBytes = await detectFlashFree();
+                            flashLimit = flashFreeBytes === null ? FW_MAX_SIZE : Math.min(FW_MAX_SIZE, flashFreeBytes - FLASH_RESERVE);
+                            console.log(`Flash available for firmware: ${flashFreeBytes} bytes, size limit: ${flashLimit} bytes`);
                             populateFirmwareDropdown();
                         }, 500); // Give env.js time to process the connection
 
@@ -306,6 +316,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     isConnected = false;
                     pipboyVersion = null;
                     pipboyVariant = null;
+                    flashFreeBytes = null;
+                    flashLimit = FW_MAX_SIZE;
                     connectButton.textContent = 'CONNECT TO PIP-BOY';
                     connectionStatus.textContent = 'DISCONNECTED';
                     connectionStatus.style.color = '#ff8800';
@@ -348,6 +360,25 @@ document.addEventListener('DOMContentLoaded', () => {
             await new Promise(resolve => setTimeout(resolve, 100));
         }
         return null;
+    }
+
+    // Measure the flash a new firmware can use (see FW_FLASH_FREE_QUERY). Returns bytes, or null on timeout.
+    async function detectFlashFree(timeoutMs = 3000) {
+        serialDataBuffer = '';
+        await new Promise(resolve => Espruino.Core.Serial.write(FW_FLASH_FREE_QUERY, false, resolve));
+        const startTime = Date.now();
+        while (Date.now() - startTime < timeoutMs) {
+            const match = serialDataBuffer.match(/FLASHFREE:(\d+)/);
+            if (match) return parseInt(match[1], 10);
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return null;
+    }
+
+    // Size limit shown to the user, e.g. "118.5 KB (device free space)"
+    function flashLimitText() {
+        const kb = `${(flashLimit / 1024).toFixed(1)} KB`;
+        return flashLimit < FW_MAX_SIZE ? `${kb} (device free space)` : kb;
     }
 
     // Populate firmware dropdown based on Pip-Boy version and edition
@@ -832,7 +863,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function updateSizeEstimate() {
         if (!baseFileContent) {
-            if (sizeCounterDiv) sizeCounterDiv.innerHTML = 'Est. Size: -- / 120 KB';
+            if (sizeCounterDiv) sizeCounterDiv.innerHTML = `Est. Size: -- / ${flashLimitText()}`;
             return;
         }
 
@@ -854,9 +885,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const sizeKB = (sizeBytes / 1024).toFixed(2);
 
                 if (sizeCounterDiv) {
-                    sizeCounterDiv.innerHTML = `Est. Size: ${sizeKB} KB / 128 KB`;
+                    sizeCounterDiv.innerHTML = `Est. Size: ${sizeKB} KB / ${flashLimitText()}`;
 
-                    if (sizeBytes > 131072) { // 128KB limit
+                    if (sizeBytes > flashLimit) {
                         sizeCounterDiv.style.color = '#ff4444'; // Red warning
                         sizeCounterDiv.style.fontWeight = 'bold';
                         sizeCounterDiv.innerHTML += ' <span style="animation: blink 1s infinite">!! OVER LIMIT</span>';
@@ -937,8 +968,8 @@ document.addEventListener('DOMContentLoaded', () => {
             generatedVersionString = result.version;
 
             // Check size again just in case
-            if (result.size > 131072) {
-                const proceed = confirm(`Warning: Firmware size (${(result.size / 1024).toFixed(2)} KB) exceeds the 120KB safe limit.\n\nWriting to flash will likely fail. Do you want to continue anyway?`);
+            if (result.size > flashLimit) {
+                const proceed = confirm(`Warning: Firmware size (${(result.size / 1024).toFixed(2)} KB) exceeds the ${flashLimitText()} limit.\n\nWriting to flash will likely fail. Do you want to continue anyway?`);
                 if (!proceed) {
                     patchButton.disabled = false;
                     patchButton.textContent = 'Patch File';
@@ -1284,10 +1315,10 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Check for 120KB limit (approx. 131072 bytes) to ensure safe flashing
-        if (generatedFirmware.length > 131072) {
+        // Check the firmware fits in flash (FW_MAX_SIZE, or less if the device has less room)
+        if (generatedFirmware.length > flashLimit) {
             const sizeKB = (generatedFirmware.length / 1024).toFixed(2);
-            alert(`Error: Firmware size (${sizeKB} KB) exceeds the safe 120KB limit for Flash storage.\n\nPlease disable some patches to reduce the file size below 120KB.`);
+            alert(`Error: Firmware size (${sizeKB} KB) exceeds the ${flashLimitText()} limit for Flash storage.\n\nPlease disable some patches to reduce the file size.`);
             return;
         }
 
@@ -1462,10 +1493,10 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Check for 120KB limit (approx. 131072 bytes) to ensure safe flashing
-        if (generatedFirmware.length > 131072) {
+        // Check the firmware fits in flash (FW_MAX_SIZE, or less if the device has less room)
+        if (generatedFirmware.length > flashLimit) {
             const sizeKB = (generatedFirmware.length / 1024).toFixed(2);
-            alert(`Error: Firmware size (${sizeKB} KB) exceeds the safe 120KB limit for Flash storage.\n\nPlease disable some patches to reduce the file size below 120KB.`);
+            alert(`Error: Firmware size (${sizeKB} KB) exceeds the ${flashLimitText()} limit for Flash storage.\n\nPlease disable some patches to reduce the file size.`);
             return;
         }
 
